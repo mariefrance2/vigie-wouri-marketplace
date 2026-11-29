@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from datetime import datetime
 from dotenv import load_dotenv
+from collections import Counter
 
 
 # =====================================================
@@ -102,6 +103,25 @@ def analyser_fichier(chemin_fichier):
     # La fonction retourne les données pour la suite
     return donnees_logs
 
+#compteur de visiteur:
+
+def compter_visiteurs(donnees):
+    """
+    Compte les visiteurs selon le couple (IP, User-Agent).
+
+    Retourne un Counter contenant les couples
+    (ip, user_agent) et leur nombre d'occurrences.
+    """
+
+    visiteurs = Counter()
+
+    for ligne in donnees:
+        cle = (ligne["ip"], ligne["user_agent"])
+        visiteurs[cle] += 1
+
+    return visiteurs
+
+
 
 # =====================================================
 # 4. POINT D'ENTRÉE DU PROGRAMME
@@ -128,6 +148,17 @@ def main():
     donnees = analyser_fichier(chemin_fichier)
 
     print(f"\nNombre de dictionnaires récupérés : {len(donnees)}")
+
+  # Comptabilisation des visiteurs
+    visiteurs = compter_visiteurs(donnees)
+
+    print("\n===== VISITEURS DISTINCTS =====")
+    print(f"Nombre de visiteurs distincts : {len(visiteurs)}")
+
+    print("\n===== TOP 10 DES VISITEURS =====")
+
+    for (ip, user_agent), nombre in visiteurs.most_common(10):
+        print(f"{nombre}  {ip}  {user_agent}")
 
 
 if __name__ == "__main__":
