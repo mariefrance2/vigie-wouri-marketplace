@@ -1,0 +1,17 @@
+﻿.venv/
+venv/
+__pycache__/
+*.py[cod]
+.env
+groupe.env
+*.db
+*.sqlite
+*.sqlite3
+donnees/images/
+donnees/captures/
+donnees/miniatures/
+donnees/wikimedia/
+donnees/exports/
+logs/
+*.log
+.pytest_cache/
