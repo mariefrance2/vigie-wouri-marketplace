@@ -269,13 +269,16 @@ class GestionnairePlaywright:
 
 
 if __name__ == "__main__":
+    import sys
+    limite_arg = int(sys.argv[1]) if len(sys.argv) > 1 else None
     gp = GestionnairePlaywright()
-    print("Test de capture sur 3 annonces...")
-    n = gp.capturer_annonces(limite=3)
+    libelle = f"{limite_arg} annonces" if limite_arg else "TOUTES les annonces"
+    print(f"Lancement de la capture ({libelle})...")
+    n = gp.capturer_annonces(limite=limite_arg)
     print(f"Captures realisees : {n}")
     stats = gp.collecter_stats_espace_partenaire()
     if stats:
         annonces_stats = stats.get("annonces", [])
-        print(f"Stats partenaire ({stats.get('groupe')}) : {len(annonces_stats)} annonces | Controle : {stats.get('controle')}")
+        print(f"Stats partenaire ({stats.get('groupe')}) : {len(annonces_stats)} annonces enregistrees en base | Controle : {stats.get('controle')}")
         for a in annonces_stats[:3]:
             print(f"  - {a['annonce']} : {a['vues']} vues, {a['clics']} clics, {a['ventes']} ventes")
