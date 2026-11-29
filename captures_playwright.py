@@ -274,13 +274,6 @@ if __name__ == "__main__":
     n = gp.capturer_annonces(limite=3)
     print(f"Captures realisees : {n}")
     stats = gp.collecter_stats_espace_partenaire()
-    print("Stats espace partenaire :", stats)
-if __name__ == "__main__":
-    gp = GestionnairePlaywright()
-    print("Test de capture sur 3 annonces...")
-    n = gp.capturer_annonces(limite=3)
-    print(f"Captures realisees : {n}")
-    stats = gp.collecter_stats_espace_partenaire()
     if stats:
         annonces_stats = stats.get("annonces", [])
         print(f"Stats partenaire ({stats.get('groupe')}) : {len(annonces_stats)} annonces | Controle : {stats.get('controle')}")
