@@ -8,6 +8,7 @@ from exif_outils import (
     decoder_valeur,
     ecrire_csv,
     extraire_exif,
+    normaliser_jeton,
     resumer_audit,
     supprimer_exif,
     variante_du_fichier,
@@ -251,3 +252,37 @@ def test_audit_ecrit_un_csv(fabrique_image_exif, tmp_path):
     contenu = sortie.read_text(encoding="utf-8")
     assert contenu.startswith("fichier;variante;gps_present")
     assert "a_400.jpg" in contenu
+
+
+# -----------------------------------------------------
+# Normalisation du jeton
+# -----------------------------------------------------
+
+@pytest.mark.parametrize(
+    ("brut", "attendu"),
+    [
+        ("controle=b6ecec70a1b6378b", "b6ecec70a1b6378b"),   # cas réel de l'EXIF
+        ("b6ecec70a1b6378b", "b6ecec70a1b6378b"),            # déjà normalisé (HTML)
+        ("  controle=b6ecec70a1b6378b \n", "b6ecec70a1b6378b"),
+        ("CONTROLE=b6ecec70a1b6378b", "b6ecec70a1b6378b"),
+        ("", ""),
+        (None, ""),
+    ],
+)
+def test_normaliser_jeton(brut, attendu):
+    assert normaliser_jeton(brut) == attendu
+
+
+def test_normaliser_jeton_ne_touche_pas_au_milieu_du_texte():
+    # Seul un préfixe est retiré, pas une occurrence au milieu.
+    assert normaliser_jeton("abccontrole=def") == "abccontrole=def"
+
+
+def test_jeton_exif_et_jeton_html_deviennent_comparables(fabrique_image_exif):
+    jeton_html = "f3a6384d6c8f5abb"   # format lu dans <meta name="wouri-controle">
+    chemin = fabrique_image_exif(jeton=f"controle={jeton_html}")
+
+    jeton_exif = extraire_exif(chemin)["jeton"]
+
+    assert jeton_exif == f"controle={jeton_html}"      # valeur brute de l'EXIF
+    assert normaliser_jeton(jeton_exif) == jeton_html  # valeur enregistrée en base

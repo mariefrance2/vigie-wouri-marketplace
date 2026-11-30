@@ -75,6 +75,25 @@ def decoder_valeur(nom, valeur):
     return texte.replace("\x00", "").strip()
 
 
+PREFIXE_JETON = "controle="
+
+
+def normaliser_jeton(texte):
+    """Retire le préfixe 'controle=' d'un jeton lu dans l'EXIF.
+
+    Dans le HTML, le jeton est seulement les 16 caractères hexadécimaux ;
+    dans l'EXIF, il est écrit 'controle=<16 caractères>'. Pour que les
+    trois sources (html, exif, visuel) soient comparables dans la table
+    controles, on n'enregistre que la partie après le préfixe.
+    """
+    texte = (texte or "").strip()
+
+    if texte.lower().startswith(PREFIXE_JETON):
+        texte = texte[len(PREFIXE_JETON):]
+
+    return texte.strip()
+
+
 def lire_balises(exif):
     """Fusionne la section principale et la section Exif en {nom: valeur}."""
     balises = {
