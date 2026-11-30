@@ -1,14 +1,35 @@
-
-import re
 import os
-from pathlib import Path
+import re
+from collections import Counter, defaultdict
 from datetime import datetime
+from pathlib import Path
+
 from dotenv import load_dotenv
-from collections import Counter
 
 
 # =====================================================
-# 1. COMPILATION DE LA REGEX (UNE SEULE FOIS)
+# CONSTANTES DE CONFIGURATION DE LA DETECTION
+# =====================================================
+
+SEUIL_PART_IMAGES = 0.50
+SEUIL_URLS_INTERDITES = 0
+SEUIL_DEBIT_PAR_MINUTE = 50
+MINIMUM_SIGNES_ROBOT = 2
+
+# Règles du robots.txt du site (à recopier depuis http://127.0.0.1:8000/robots.txt)
+CHEMINS_INTERDITS = ("/recherche", "/images/originaux/")
+USER_AGENTS_INTERDITS = ("gptbot", "ccbot")  # tout le site leur est interdit
+
+# Ressources statiques exclues du calcul approximatif des pages.
+# Les journaux Apache ne donnent pas directement le type MIME demandé.
+EXTENSIONS_RESSOURCES_STATIQUES = (
+    ".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".ico", ".bmp",
+    ".css", ".js", ".map", ".woff", ".woff2", ".ttf", ".eot"
+)
+
+
+# =====================================================
+# 1. COMPILATION DE LA REGEX
 # =====================================================
 
 PATTERN = re.compile(
@@ -28,13 +49,7 @@ PATTERN = re.compile(
 # =====================================================
 
 def parse_ligne(ligne):
-    """
-    Analyse une ligne de log Apache.
-
-    Retourne un dictionnaire contenant les informations
-    extraites, ou None si la ligne est invalide.
-    """
-
+    """Analyse une ligne Apache et renvoie un dictionnaire ou None."""
     match = PATTERN.match(ligne.strip())
 
     if not match:
@@ -44,8 +59,7 @@ def parse_ligne(ligne):
 
     try:
         date_convertie = datetime.strptime(
-            donnees["date"],
-            "%d/%b/%Y:%H:%M:%S %z"
+            donnees["date"], "%d/%b/%Y:%H:%M:%S %z"
         )
     except ValueError:
         return None
@@ -63,102 +77,254 @@ def parse_ligne(ligne):
         "statut": int(donnees["statut"]),
         "octets": octets,
         "referer": donnees["referer"],
-        "user_agent": donnees["user_agent"]
+        "user_agent": donnees["user_agent"],
     }
 
 
 # =====================================================
-# 3. ANALYSE DU FICHIER COMPLET
+# 3. LECTURE ET REGROUPEMENT DES LOGS
 # =====================================================
 
 def analyser_fichier(chemin_fichier):
-
-    lignes_lues = 0
+    donnees_logs = []
     lignes_rejetees = 0
 
-    # On conserve les dictionnaires acceptés
-    donnees_logs = []
-
     with open(chemin_fichier, "r", encoding="utf-8") as fichier:
-
         for ligne in fichier:
-
-            lignes_lues += 1
-
             resultat = parse_ligne(ligne)
-
             if resultat is not None:
                 donnees_logs.append(resultat)
             else:
                 lignes_rejetees += 1
 
-    lignes_acceptees = len(donnees_logs)
-
-    # Affichage du bilan
-    print("\n===== BILAN DE L'ANALYSE DES LOGS =====")
-    print(f"Nombre de lignes lues      : {lignes_lues}")
-    print(f"Nombre de lignes acceptées : {lignes_acceptees}")
-    print(f"Nombre de lignes rejetées  : {lignes_rejetees}")
-
-    # La fonction retourne les données pour la suite
+    print(
+        f"Journal lu : {len(donnees_logs)} lignes acceptées, "
+        f"{lignes_rejetees} lignes rejetées."
+    )
     return donnees_logs
 
-#compteur de visiteur:
 
 def compter_visiteurs(donnees):
-    """
-    Compte les visiteurs selon le couple (IP, User-Agent).
+    """Compte les couples (IP, User-Agent)."""
+    return Counter(
+        (ligne["ip"], ligne["user_agent"]) for ligne in donnees
+    )
 
-    Retourne un Counter contenant les couples
-    (ip, user_agent) et leur nombre d'occurrences.
-    """
 
-    visiteurs = Counter()
-
-    for ligne in donnees:
-        cle = (ligne["ip"], ligne["user_agent"])
-        visiteurs[cle] += 1
-
+def regrouper_requetes_par_visiteur(donnees):
+    """Associe à chaque couple (IP, User-Agent) sa liste de requêtes."""
+    visiteurs = defaultdict(list)
+    for requete in donnees:
+        cle = (requete["ip"], requete["user_agent"])
+        visiteurs[cle].append(requete)
     return visiteurs
 
 
+# =====================================================
+# 4. STATISTIQUES D'UN VISITEUR
+# =====================================================
+
+def statistiques_visiteur(requetes):
+    nombre_requetes = len(requetes)
+
+    extensions_images = (
+        ".jpg", ".jpeg", ".png", ".gif",
+        ".webp", ".svg", ".ico", ".bmp"
+    )
+
+    nombre_images = 0
+    for requete in requetes:
+        chemin = requete["chemin"].split("?", 1)[0].lower()
+        if chemin.endswith(extensions_images):
+            nombre_images += 1
+
+    part_images = nombre_images / nombre_requetes if nombre_requetes else 0
+
+    nombre_interdites = 0
+    chemins_interdits_distincts = set()
+
+    for requete in requetes:
+        chemin = requete["chemin"].split("?", 1)[0]
+        user_agent = requete["user_agent"].lower()
+
+        # Selon les règles de robots.txt appliquées dans ce projet.
+        if any(nom in user_agent for nom in USER_AGENTS_INTERDITS):
+            est_interdit = True
+        else:
+            est_interdit = chemin.startswith(CHEMINS_INTERDITS)
+
+        if est_interdit:
+            nombre_interdites += 1
+            chemins_interdits_distincts.add(chemin)
+
+    compteur_minutes = Counter()
+    for requete in requetes:
+        minute = requete["date"].replace(second=0, microsecond=0)
+        compteur_minutes[minute] += 1
+
+    debit_max = max(compteur_minutes.values()) if compteur_minutes else 0
+
+    return {
+        "nombre_requetes": nombre_requetes,
+        "part_images": part_images,
+        "nombre_urls_interdites": nombre_interdites,
+        "nombre_urls_interdites_distinctes": len(chemins_interdits_distincts),
+        "debit_max_par_minute": debit_max,
+    }
+
+
+def debit_pages_max_par_minute(requetes):
+    """
+    Estimation du débit de pages par minute.
+
+    On compte ici les chemins sans extension de ressource statique.
+    C'est une approximation : le format du journal ne contient pas le
+    Content-Type de la réponse, donc il ne permet pas d'identifier avec
+    certitude toutes les pages HTML.
+    """
+    compteur_minutes = Counter()
+
+    for requete in requetes:
+        chemin = requete["chemin"].split("?", 1)[0].lower()
+
+        if not chemin.endswith(EXTENSIONS_RESSOURCES_STATIQUES):
+            minute = requete["date"].replace(second=0, microsecond=0)
+            compteur_minutes[minute] += 1
+
+    return max(compteur_minutes.values()) if compteur_minutes else 0
+
 
 # =====================================================
-# 4. POINT D'ENTRÉE DU PROGRAMME
+# 5. DETECTION DES ROBOTS
+# =====================================================
+
+def compter_signes(stats):
+    """Nombre de signes suspects cochés par un visiteur (de 0 à 3)."""
+    signes = 0
+
+    if stats["part_images"] > SEUIL_PART_IMAGES:
+        signes += 1
+
+    if stats["nombre_urls_interdites"] > SEUIL_URLS_INTERDITES:
+        signes += 1
+
+    if stats["debit_max_par_minute"] > SEUIL_DEBIT_PAR_MINUTE:
+        signes += 1
+
+    return signes
+
+
+def est_robot(stats, minimum_signes=MINIMUM_SIGNES_ROBOT):
+    return compter_signes(stats) >= minimum_signes
+
+
+def identifier_robots(visiteurs_groupes):
+    """Retourne les visiteurs qui satisfont le nombre minimal de signes."""
+    robots = []
+
+    for (ip, user_agent), requetes in visiteurs_groupes.items():
+        stats = statistiques_visiteur(requetes)
+        if est_robot(stats):
+            robots.append({
+                "ip": ip,
+                "user_agent": user_agent,
+                **stats,
+            })
+
+    return robots
+
+
+# =====================================================
+# 6. RAPPORT FINAL
+# =====================================================
+
+def afficher_rapport(donnees):
+    visiteurs_groupes = regrouper_requetes_par_visiteur(donnees)
+    robots = identifier_robots(visiteurs_groupes)
+
+    print("\n========== RAPPORT DE DETECTION ==========")
+    print(f"Visiteurs distincts : {len(visiteurs_groupes)}")
+    print(
+        "Seuils : "
+        f"images > {SEUIL_PART_IMAGES:.0%}, "
+        f"URLs interdites > {SEUIL_URLS_INTERDITES}, "
+        f"débit > {SEUIL_DEBIT_PAR_MINUTE}/min, "
+        f"signes requis = {MINIMUM_SIGNES_ROBOT}"
+    )
+
+    if not robots:
+        print("\nAucun visiteur ne satisfait les critères de détection.")
+    else:
+        for robot in robots:
+            print("\nRobot identifié")
+            print(f"IP                         : {robot['ip']}")
+            print(f"User-Agent                 : {robot['user_agent']}")
+            print(f"Nombre de requêtes         : {robot['nombre_requetes']}")
+            print(f"Part d'images              : {robot['part_images']:.2%}")
+            print(
+                "URLs interdites distinctes : "
+                f"{robot['nombre_urls_interdites_distinctes']}"
+            )
+            print(
+                "Nombre d'URLs interdites  : "
+                f"{robot['nombre_urls_interdites']}"
+            )
+            print(
+                "Débit maximal (requêtes/min) : "
+                f"{robot['debit_max_par_minute']}"
+            )
+
+    # Visiteurs à surveiller : au moins 1 signe, mais pas signalés comme robots.
+    a_surveiller = []
+    for (ip, user_agent), requetes in visiteurs_groupes.items():
+        stats = statistiques_visiteur(requetes)
+        signes = compter_signes(stats)
+        if 1 <= signes < MINIMUM_SIGNES_ROBOT:
+            a_surveiller.append((ip, user_agent, signes, stats, requetes))
+
+    if a_surveiller:
+        print("\n----- Visiteurs à surveiller (non signalés) -----")
+        for ip, user_agent, signes, stats, requetes in a_surveiller:
+            print(f"\nIP                           : {ip}")
+            print(f"User-Agent                   : {user_agent}")
+            print(f"Signes cochés                : {signes}")
+            print(f"Nombre de requêtes           : {stats['nombre_requetes']}")
+            print(f"Part d'images                : {stats['part_images']:.2%}")
+            print(
+                "Débit max (requêtes/min)     : "
+                f"{stats['debit_max_par_minute']}"
+            )
+            print(
+                "Débit max estimé (pages/min) : "
+                f"{debit_pages_max_par_minute(requetes)}"
+            )
+        print(
+            "\nNote : le débit de pages est une estimation (URLs sans "
+            "extension de ressource statique), pas fondée sur le Content-Type."
+        )
+
+    return robots
+
+
+# =====================================================
+# 7. POINT D'ENTREE
 # =====================================================
 
 def main():
-
     load_dotenv()
 
-    BASE_DIR = Path(__file__).resolve().parent
-
+    base_dir = Path(__file__).resolve().parent
     chemin_env = os.getenv("LOG_FILE")
 
     if not chemin_env:
-        raise ValueError(
-            "La variable LOG_FILE est absente du fichier .env"
-        )
+        raise ValueError("La variable LOG_FILE est absente du fichier .env")
 
     chemin_fichier = Path(chemin_env)
-
     if not chemin_fichier.is_absolute():
-        chemin_fichier = BASE_DIR / chemin_fichier
+        chemin_fichier = base_dir / chemin_fichier
 
     donnees = analyser_fichier(chemin_fichier)
-
-    print(f"\nNombre de dictionnaires récupérés : {len(donnees)}")
-
-  # Comptabilisation des visiteurs
-    visiteurs = compter_visiteurs(donnees)
-
-    print("\n===== VISITEURS DISTINCTS =====")
-    print(f"Nombre de visiteurs distincts : {len(visiteurs)}")
-
-    print("\n===== TOP 10 DES VISITEURS =====")
-
-    for (ip, user_agent), nombre in visiteurs.most_common(10):
-        print(f"{nombre}  {ip}  {user_agent}")
+    afficher_rapport(donnees)
 
 
 if __name__ == "__main__":

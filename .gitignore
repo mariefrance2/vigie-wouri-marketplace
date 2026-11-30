@@ -15,3 +15,5 @@ donnees/exports/
 logs/
 *.log
 .pytest_cache/
+donnees/acces-*
+!tests/fixtures/*.log
