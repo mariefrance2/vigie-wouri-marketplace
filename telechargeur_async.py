@@ -178,7 +178,11 @@ class TelechargeurMediaAsync:
             for ville in self.VILLES_CIBLES:
                 params = {"action": "query", "generator": "search", "gsrsearch": f"filetype:bitmap {ville} Cameroon", "gsrnamespace": 6, "gsrlimit": 5, "prop": "imageinfo", "iiprop": "url|size|sha1|extmetadata", "iiurlwidth": 800, "format": "json", "formatversion": "2"}
                 debut = time.perf_counter()
-                rep = await client.get(api_url, params=params, timeout=15.0)
+                try:
+                    rep = await client.get(api_url, params=params, timeout=15.0)
+                except Exception as exc:
+                    print(f"[WARN] Reseau indisponible pour Wikimedia ({ville}) : {exc}")
+                    continue
                 self.collecteur.enregistrer_requete("wikimedia", str(rep.url), rep.status_code, len(rep.content), (time.perf_counter() - debut) * 1000)
                 if rep.status_code != 200:
                     continue
@@ -229,6 +233,7 @@ if __name__ == "__main__":
     import sys
     lim = int(sys.argv[1]) if len(sys.argv) > 1 else None
     print(executer_tout(limite_photos=lim))
+
 
 
 
