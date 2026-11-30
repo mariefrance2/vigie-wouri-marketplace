@@ -174,9 +174,9 @@ class TelechargeurMediaAsync:
         api_url = "https://wikimedia.org"
         jour = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         nb_ajoutes = 0
-        async with httpx.AsyncClient(headers={"User-Agent": self.collecteur.ua_wikimedia}, follow_redirects=True) as client:
+        async with httpx.AsyncClient(headers={"User-Agent": "VigieWouriBot/1.0 (https://github.com/mariefrance2/vigie-wouri-marketplace; contact@keyce.cm) httpx/0.28"}, follow_redirects=True) as client:
             for ville in self.VILLES_CIBLES:
-                params = {"action": "query", "generator": "search", "gsrsearch": f"filetype:bitmap {ville} Cameroon", "gsrnamespace": 6, "gsrlimit": 5, "prop": "imageinfo", "iiprop": "url|size|sha1|extmetadata", "iiurlwidth": 800, "format": "json"}
+                params = {"action": "query", "generator": "search", "gsrsearch": f"filetype:bitmap {ville} Cameroon", "gsrnamespace": 6, "gsrlimit": 5, "prop": "imageinfo", "iiprop": "url|size|sha1|extmetadata", "iiurlwidth": 800, "format": "json", "formatversion": "2"}
                 debut = time.perf_counter()
                 rep = await client.get(api_url, params=params, timeout=15.0)
                 self.collecteur.enregistrer_requete("wikimedia", str(rep.url), rep.status_code, len(rep.content), (time.perf_counter() - debut) * 1000)
@@ -229,4 +229,5 @@ if __name__ == "__main__":
     import sys
     lim = int(sys.argv[1]) if len(sys.argv) > 1 else None
     print(executer_tout(limite_photos=lim))
+
 
