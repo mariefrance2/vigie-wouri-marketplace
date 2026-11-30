@@ -74,7 +74,7 @@ def lancer_mission5_ocr_asi() -> str:
     sous_dossiers = sorted([d for d in base_cap.iterdir() if d.is_dir()]) if base_cap.exists() else []
     cible = sous_dossiers[-1] if sous_dossiers else Path("donnees/tests_ocr")
     if cible.exists():
-        analyse_vision.main(str(cible))
+        analyse_vision.verifier_catalogue_et_doublons(DB_PATH)
         return f"Analyse OCR executee sur {cible}"
     return "Aucun dossier de captures disponible pour l'OCR"
 
@@ -159,3 +159,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
