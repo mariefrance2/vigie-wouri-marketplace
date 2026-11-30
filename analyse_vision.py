@@ -12,8 +12,14 @@ Règle de lecture du prix affiché :
 Essai sur des images :  python analyse_vision.py donnees/tests_ocr
 (si donnees/tests_ocr/attendu.csv existe, avec les colonnes fichier;prix_affiche_reel,
  le script calcule aussi le taux de prix correctement lus par prétraitement)
+
+Traitement complet (appelé par main.py via executer_tout()) :  python analyse_vision.py --tout
+  1. évalue les 3 prétraitements sur donnees/reference.csv (taux + matrice de confusion),
+  2. garde le meilleur et l'applique à toutes les captures de la base,
+  3. écrit la table verifications et la section Membre 4 de resultats.md.
 """
-import csv, re, shutil, sys
+import csv, re, shutil, sqlite3, sys
+from datetime import datetime
 from pathlib import Path
 
 import cv2
@@ -124,5 +130,127 @@ def main(dossier):
             print(f"  {m:<16}{n}/{len(vrais)} = {100 * n / len(vrais):.0f} %")
 
 
+# ---------- 4. Traitement complet : base de données, évaluation, verifications ----
+
+BASE = Path("donnees/vigie.db")
+REFERENCE = Path("donnees/reference.csv")
+RESULTATS = Path("resultats.md")
+DEBUT, FIN = "<!-- MEMBRE4:DEBUT -->", "<!-- MEMBRE4:FIN -->"
+
+
+def captures_du_jour(conn):
+    """Dernière capture de chaque annonce : {ID_EN_MAJUSCULES: (id, chemin, prix_saisi)}."""
+    lignes = conn.execute("""SELECT a.id, c.chemin, a.prix_saisi FROM captures c
+                             JOIN annonces a ON a.id = c.annonce
+                             WHERE c.date = (SELECT MAX(date) FROM captures WHERE annonce = c.annonce)""").fetchall()
+    return {i.upper(): (i, ch, prix) for i, ch, prix in lignes}
+
+
+def lire_reference():
+    with open(REFERENCE, newline="", encoding="utf-8") as f:
+        return [l for l in csv.DictReader(f, delimiter=";") if l["prix_affiche_reel"].strip()]
+
+
+def matrice(resultats):
+    """Positif = annonce suspecte (écart de prix). Une lecture impossible est signalée comme suspecte."""
+    vp = fp = fn = vn = 0
+    for prix_lu, saisi, suspect_reel in resultats:
+        suspect_predit = prix_lu is None or prix_lu != saisi
+        if suspect_predit and suspect_reel: vp += 1
+        elif suspect_predit and not suspect_reel: fp += 1
+        elif not suspect_predit and suspect_reel: fn += 1
+        else: vn += 1
+    precision = vp / (vp + fp) if vp + fp else 0.0
+    rappel = vp / (vp + fn) if vp + fn else 0.0
+    return {"vp": vp, "fp": fp, "fn": fn, "vn": vn, "precision": precision, "rappel": rappel}
+
+
+def evaluer_methodes(captures):
+    """Pour chaque prétraitement : taux de prix correctement lus et matrice sur reference.csv."""
+    ref = [l for l in lire_reference() if l["annonce_id"].upper() in captures]
+    sortie = {}
+    for methode in PRETRAITEMENTS:
+        bons, resultats = 0, []
+        for l in ref:
+            _, chemin, _ = captures[l["annonce_id"].upper()]
+            lu = lire_prix(chemin, methode)
+            bons += int(lu == int(l["prix_affiche_reel"]))
+            resultats.append((lu, int(l["prix_saisi"]), l["statut_attendu"] == "ecart_prix"))
+        sortie[methode] = {"bons": bons, "total": len(ref), "taux": bons / len(ref) if ref else 0.0,
+                           "matrice": matrice(resultats)}
+    return sortie
+
+
+def ecrire_resultats(evaluation, meilleure, nb_traitees, stats):
+    lignes = [DEBUT, "## Membre 4 - OCR Tesseract : taux de lecture et détection des écarts de prix", "",
+              f"Échantillon de référence : {evaluation[meilleure]['total']} annonces relevées à la main (donnees/reference.csv).", "",
+              "| Prétraitement | Prix correctement lus | Taux |", "|---|---|---|"]
+    for m, e in evaluation.items():
+        etoile = " (retenu)" if m == meilleure else ""
+        lignes.append(f"| {m}{etoile} | {e['bons']}/{e['total']} | {100 * e['taux']:.0f} % |")
+    mx = evaluation[meilleure]["matrice"]
+    lignes += ["", f"Matrice de confusion du prétraitement retenu ({meilleure}). Positif = annonce suspecte (écart de prix) :", "",
+               "| | Prédit suspecte | Prédit conforme |", "|---|---|---|",
+               f"| **Réellement suspecte** | {mx['vp']} (VP) | {mx['fn']} (FN) |",
+               f"| **Réellement conforme** | {mx['fp']} (FP) | {mx['vn']} (VN) |", "",
+               f"Précision = {100 * mx['precision']:.0f} %, rappel = {100 * mx['rappel']:.0f} %.",
+               "Une capture dont le prix n'a pas pu être lu est comptée comme suspecte (contrôle humain).", "",
+               f"Application à toutes les captures : {nb_traitees} annonces vérifiées "
+               f"({stats['conforme']} conformes, {stats['ecart_prix']} avec écart de prix, {stats['erreur_lecture']} illisibles).", FIN]
+    bloc = "\n".join(lignes)
+    texte = RESULTATS.read_text(encoding="utf-8") if RESULTATS.exists() else ""
+    if DEBUT in texte and FIN in texte:                      # on remplace seulement notre section
+        avant, reste = texte.split(DEBUT, 1)
+        apres = reste.split(FIN, 1)[1]
+        texte = avant + bloc + apres
+    else:
+        texte = texte.rstrip() + ("\n\n" if texte.strip() else "") + bloc + "\n"
+    RESULTATS.write_text(texte, encoding="utf-8")
+
+
+def executer_tout():
+    """Appelée par main.py : évaluation, choix du meilleur prétraitement, table verifications."""
+    if not BASE.exists():
+        return f"Base introuvable : {BASE}"
+    conn = sqlite3.connect(BASE)
+    conn.execute("PRAGMA foreign_keys = ON")
+    captures = captures_du_jour(conn)
+    if not captures:
+        return "Aucune capture en base : rien à analyser"
+    evaluation = evaluer_methodes(captures) if REFERENCE.exists() else {}
+    if evaluation and evaluation["recadrage"]["total"]:
+        meilleure = max(evaluation, key=lambda m: evaluation[m]["taux"])    # en cas d'égalité : le 1er
+    else:
+        meilleure = "recadrage"
+    maintenant = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+    stats = {"conforme": 0, "ecart_prix": 0, "erreur_lecture": 0}
+    for aid, chemin, saisi in captures.values():
+        try:
+            lu = lire_prix(chemin, meilleure)
+        except FileNotFoundError:
+            lu = None
+        if lu is None:
+            statut, ecart, detail = "erreur_lecture", None, f"prix illisible ({meilleure})"
+        else:
+            ecart = lu - saisi
+            statut = "conforme" if ecart == 0 else "ecart_prix"
+            detail = f"lu {lu}, saisi {saisi} ({meilleure})"
+        stats[statut] += 1
+        conn.execute("""INSERT INTO verifications(annonce, prix_saisi, prix_lu, ecart, statut, details, date_verification)
+                        VALUES(?,?,?,?,?,?,?)
+                        ON CONFLICT(annonce) DO UPDATE SET prix_saisi=excluded.prix_saisi, prix_lu=excluded.prix_lu,
+                        ecart=excluded.ecart, statut=excluded.statut, details=excluded.details,
+                        date_verification=excluded.date_verification""",
+                     (aid, saisi, lu, ecart, statut, detail, maintenant))
+    conn.commit()
+    conn.close()
+    if evaluation:
+        ecrire_resultats(evaluation, meilleure, len(captures), stats)
+    return {"methode_retenue": meilleure, "annonces_verifiees": len(captures), **stats}
+
+
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "donnees/tests_ocr")
+    if "--tout" in sys.argv:
+        print(executer_tout())
+    else:
+        main(sys.argv[1] if len(sys.argv) > 1 else "donnees/tests_ocr")
