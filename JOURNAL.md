@@ -9,3 +9,4 @@
 - **30/11/2026 - Cheffe de groupe :** Finalisation Mission 5 (audit OCR complet sur 149 annonces + detection doublons phash + table verifications) et integration dans main.py.
 - **30/11/2026 - Cheffe de groupe :** Structuration du rapport final (rapport_vigie.md / .html) par Missions 1-6 et Specialites (IABD, Cyber, ASI, Ollama) + nettoyage base verifications.
 - **30/11/2026 - Cheffe de groupe :** Integration des modules Cybersécurité et Async du Membre 3 (cyber_exif_logs.py, exif_outils.py, telechargeur_async.py, 122 tests au vert) dans main.py et fusion dans main.
+- **30/11/2026 - Cheffe de groupe :** Finalisation globale du projet : matrice de confusion IABD, integration exploitation_asi.py, tests Mission 6 (124 tests au vert), documentation README.md et resultats.md.

@@ -274,3 +274,37 @@ if __name__ == "__main__":
         main(sys.argv.pop(1))
     else:
         verifier_catalogue_et_doublons()
+
+
+def calculer_matrice_confusion_iabd(
+    dossier_captures: Path, chemin_ref: str = "donnees/reference.csv", methode: str = "agrandissement"
+) -> dict:
+    """Volet IABD : calcule VP, FP, VN, FN, Precision et Rappel sur l'echantillon de reference."""
+    p_ref = Path(chemin_ref)
+    if not p_ref.exists():
+        return {}
+    vp = fp = vn = fn = 0
+    with p_ref.open(newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f, delimiter=";"):
+            ann_id = row["annonce_id"].strip().lower()
+            prix_saisi = int(row["prix_saisi"])
+            est_anomalie_reelle = row["statut_attendu"].strip() != "conforme"
+            img_path = dossier_captures / f"{ann_id}.png"
+            if not img_path.exists():
+                continue
+            prix_lu = lire_prix(img_path, methode)
+            est_anomalie_predite = (prix_lu is None) or (prix_lu != prix_saisi)
+            if est_anomalie_reelle and est_anomalie_predite:
+                vp += 1
+            elif not est_anomalie_reelle and est_anomalie_predite:
+                fp += 1
+            elif not est_anomalie_reelle and not est_anomalie_predite:
+                vn += 1
+            else:
+                fn += 1
+
+    precision = round(100.0 * vp / (vp + fp), 1) if (vp + fp) > 0 else 0.0
+    rappel = round(100.0 * vp / (vp + fn), 1) if (vp + fn) > 0 else 0.0
+    print(f"\n[VOLET IABD - MATRICE DE CONFUSION ({methode})]")
+    print(f"  VP={vp} | FP={fp} | VN={vn} | FN={fn} => Precision={precision}% | Rappel={rappel}%")
+    return {"vp": vp, "fp": fp, "vn": vn, "fn": fn, "precision": precision, "rappel": rappel}
