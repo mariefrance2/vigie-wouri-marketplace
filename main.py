@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 
 from init_db import initialiser_base
 from captures_playwright import GestionnairePlaywright
+import telechargeur_async
 
 load_dotenv()
 
@@ -32,11 +33,12 @@ def executer_etape(nom: str, fonction, *args, **kwargs) -> Dict[str, Any]:
         return {"etape": nom, "statut": "ERREUR", "duree_s": duree, "detail": str(exc)}
 
 
-def lancer_mission2_scrapy() -> str:
-    """Lance le spider Scrapy du Membre 2 s'il est present."""
+def lancer_mission2_scrapy(mode_rapide: bool = False) -> str:
+    if mode_rapide:
+        return "Ignore en mode --rapide (donnees deja en base)"
     dossier_scrapy = Path("scraper_wouri")
-    if not dossier_scrapy.exists():
-        return "Dossier scraper_wouri absent (en attente)"
+    if not dossier_scrapy.exists() or not any(dossier_scrapy.iterdir()):
+        return "Dossier scraper_wouri absent"
     cmd = [sys.executable, "-m", "scrapy", "list"]
     spiders = subprocess.check_output(cmd, cwd=str(dossier_scrapy), text=True).strip().splitlines()
     for sp in spiders:
@@ -44,36 +46,40 @@ def lancer_mission2_scrapy() -> str:
     return f"Spiders executes : {', '.join(spiders)}"
 
 
-def lancer_mission3_playwright() -> str:
+def lancer_mission3_playwright(mode_rapide: bool = False) -> str:
     gp = GestionnairePlaywright(db_path=DB_PATH)
-    nb_cap = gp.capturer_annonces()
+    limite = 2 if mode_rapide else None
+    nb_cap = gp.capturer_annonces(limite=limite)
     stats = gp.collecter_stats_espace_partenaire()
     nb_stats = len(stats.get("annonces", [])) if stats else 0
     return f"{nb_cap} captures realisees, {nb_stats} stats partenaire collectees"
 
 
-def lancer_mission4_async_cyber() -> str:
-    """Branchement du module Membre 3 (telechargeur_async + cyber_exif_logs)."""
-    if not Path("telechargeur_async.py").exists():
-        return "En attente du module Membre 3 (telechargeur_async.py)"
-    import telechargeur_async
-    if hasattr(telechargeur_async, "executer_tout"):
-        return str(telechargeur_async.executer_tout())
-    return "Module telechargeur_async detecte (fonction executer_tout a brancher)"
+def lancer_mission4_async_cyber(mode_rapide: bool = False) -> str:
+    limite = 5 if mode_rapide else None
+    bilan_media = telechargeur_async.executer_tout(limite_photos=limite)
+    if Path("cyber_exif_logs.py").exists():
+        import cyber_exif_logs
+        if hasattr(cyber_exif_logs, "executer_tout"):
+            bilan_cyber = cyber_exif_logs.executer_tout()
+            return f"{bilan_media} | Cyber: {bilan_cyber}"
+    return f"{bilan_media} | Volet Cyber en attente de fusion"
 
 
 def lancer_mission5_ocr_asi() -> str:
-    """Branchement du module Membre 4 (analyse_vision + exploitation_asi)."""
     if not Path("analyse_vision.py").exists():
         return "En attente du module Membre 4 (analyse_vision.py)"
     import analyse_vision
-    if hasattr(analyse_vision, "executer_tout"):
-        return str(analyse_vision.executer_tout())
-    return "Module analyse_vision detecte (fonction executer_tout a brancher)"
+    base_cap = Path(os.getenv("DOSSIER_CAPTURES", "donnees/captures"))
+    sous_dossiers = sorted([d for d in base_cap.iterdir() if d.is_dir()]) if base_cap.exists() else []
+    cible = sous_dossiers[-1] if sous_dossiers else Path("donnees/tests_ocr")
+    if cible.exists():
+        analyse_vision.main(str(cible))
+        return f"Analyse OCR executee sur {cible}"
+    return "Aucun dossier de captures disponible pour l'OCR"
 
 
 def generer_rapport_final(bilan_etapes: List[Dict[str, Any]]) -> str:
-    """Genere un rapport HTML et Markdown complet a partir de la base SQLite."""
     Path("donnees").mkdir(parents=True, exist_ok=True)
     maintenant = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
@@ -106,7 +112,7 @@ def generer_rapport_final(bilan_etapes: List[Dict[str, Any]]) -> str:
         "## 2. Execution des etapes du pipeline",
     ]
     for e in bilan_etapes:
-        lignes_md.append(f"- **{e['etape']}** : `{e['statut']}` ({e['duree_s']}s) — {e['detail']}")
+        lignes_md.append(f"- **{e['etape']}** : `{e['statut']}` ({e['duree_s']}s) - {e['detail']}")
 
     lignes_md.append("\n## 3. Anomalies detectees")
     if anomalies:
@@ -122,9 +128,9 @@ def generer_rapport_final(bilan_etapes: List[Dict[str, Any]]) -> str:
     lignes_md.append("\n## 5. Credits Wikimedia Commons")
     if credits_wiki:
         for w in credits_wiki:
-            lignes_md.append(f"- **{w}** ({w}) : {w} — {w}")
+            lignes_md.append(f"- **{w}** ({w}) : {w} - {w}")
     else:
-        lignes_md.append("- Aucune image Wikimedia importee pour le moment.")
+        lignes_md.append("- Aucune image Wikimedia importee.")
 
     contenu_md = "\n".join(lignes_md)
     chemin_md = Path("donnees/rapport_vigie.md")
@@ -137,11 +143,12 @@ def generer_rapport_final(bilan_etapes: List[Dict[str, Any]]) -> str:
 
 
 def main() -> None:
+    mode_rapide = "--rapide" in sys.argv
     bilan = []
     bilan.append(executer_etape("Initialisation SQLite", initialiser_base, DB_PATH))
-    bilan.append(executer_etape("Mission 2 - Extraction Scrapy", lancer_mission2_scrapy))
-    bilan.append(executer_etape("Mission 3 - Captures Playwright & API", lancer_mission3_playwright))
-    bilan.append(executer_etape("Mission 4 - Async & Cyber", lancer_mission4_async_cyber))
+    bilan.append(executer_etape("Mission 2 - Extraction Scrapy", lancer_mission2_scrapy, mode_rapide))
+    bilan.append(executer_etape("Mission 3 - Captures Playwright & API", lancer_mission3_playwright, mode_rapide))
+    bilan.append(executer_etape("Mission 4 - Async & Cyber", lancer_mission4_async_cyber, mode_rapide))
     bilan.append(executer_etape("Mission 5 - OCR & ASI", lancer_mission5_ocr_asi))
     bilan.append(executer_etape("Mission 6 - Generation Rapport", generer_rapport_final, bilan))
 
@@ -152,4 +159,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

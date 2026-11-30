@@ -5,3 +5,4 @@
 -**2026-11-30 - Membre 2 - Mission 2 : projet Scrapy : **
 (spider, validation Pydantic, pipelines SQLite, tests hors-ligne), 149 annonces collectées.
 - **30/11/2026 - Cheffe de groupe :** Finalisation et validation Mission 4 (telechargeur_async.py : telechargement async avec cache 304, hash/EXIF et 3 images libres Wikimedia Commons).
+- **30/11/2026 - Cheffe de groupe :** Finalisation et test de l'orchestrateur main.py (Mission 6 : enchainement complet resilient + generation rapport HTML/Markdown).
