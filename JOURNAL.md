@@ -7,3 +7,4 @@
 - **30/11/2026 - Cheffe de groupe :** Finalisation et validation Mission 4 (telechargeur_async.py : telechargement async avec cache 304, hash/EXIF et 3 images libres Wikimedia Commons).
 - **30/11/2026 - Cheffe de groupe :** Finalisation et test de l'orchestrateur main.py (Mission 6 : enchainement complet resilient + generation rapport HTML/Markdown).
 - **30/11/2026 - Cheffe de groupe :** Finalisation Mission 5 (audit OCR complet sur 149 annonces + detection doublons phash + table verifications) et integration dans main.py.
+- **30/11/2026 - Cheffe de groupe :** Structuration du rapport final (rapport_vigie.md / .html) par Missions 1-6 et Specialites (IABD, Cyber, ASI, Ollama) + nettoyage base verifications.
