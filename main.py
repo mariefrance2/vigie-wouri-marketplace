@@ -80,21 +80,22 @@ def lancer_mission5_ocr_asi() -> str:
 
 
 
+
 def generer_rapport_final(bilan_etapes: List[Dict[str, Any]]) -> str:
     """Genere un rapport HTML et Markdown structure par Mission (1..6) et par Specialite (IABD, Cyber, ASI, Ollama)."""
     Path("donnees").mkdir(parents=True, exist_ok=True)
     maintenant = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
     with sqlite3.connect(DB_PATH) as conn:
-        nb_req = conn.execute("SELECT COUNT(*) FROM requetes").fetchone()
-        nb_304 = conn.execute("SELECT COUNT(*) FROM requetes WHERE statut = 304").fetchone()
-        nb_annonces = conn.execute("SELECT COUNT(*) FROM annonces").fetchone()
-        nb_partenaires = conn.execute("SELECT COUNT(*) FROM partenaires").fetchone()
-        nb_photos = conn.execute("SELECT COUNT(*) FROM photos").fetchone()
-        nb_photos_dl = conn.execute("SELECT COUNT(*) FROM photos WHERE chemin_local IS NOT NULL").fetchone()
-        nb_captures = conn.execute("SELECT COUNT(*) FROM captures").fetchone()
-        nb_controles = conn.execute("SELECT COUNT(*) FROM controles").fetchone()
-        nb_gps = conn.execute("SELECT COUNT(*) FROM photos WHERE exif_gps_lat IS NOT NULL").fetchone()
+        (nb_req,) = conn.execute("SELECT COUNT(*) FROM requetes").fetchone()
+        (nb_304,) = conn.execute("SELECT COUNT(*) FROM requetes WHERE statut = 304").fetchone()
+        (nb_annonces,) = conn.execute("SELECT COUNT(*) FROM annonces").fetchone()
+        (nb_partenaires,) = conn.execute("SELECT COUNT(*) FROM partenaires").fetchone()
+        (nb_photos,) = conn.execute("SELECT COUNT(*) FROM photos").fetchone()
+        (nb_photos_dl,) = conn.execute("SELECT COUNT(*) FROM photos WHERE chemin_local IS NOT NULL").fetchone()
+        (nb_captures,) = conn.execute("SELECT COUNT(*) FROM captures").fetchone()
+        (nb_controles,) = conn.execute("SELECT COUNT(*) FROM controles").fetchone()
+        (nb_gps,) = conn.execute("SELECT COUNT(*) FROM photos WHERE exif_gps_lat IS NOT NULL").fetchone()
 
         verifs = dict(conn.execute("SELECT statut, COUNT(*) FROM verifications GROUP BY statut").fetchall())
         anomalies = conn.execute(
@@ -106,7 +107,7 @@ def generer_rapport_final(bilan_etapes: List[Dict[str, Any]]) -> str:
         credits_wiki = conn.execute(
             "SELECT ville, titre_fichier, licence, mention_credit FROM wikimedia_images"
         ).fetchall()
-        vlm_stats = conn.execute(
+        vlm_count, vlm_avg_ms, vlm_valid = conn.execute(
             "SELECT COUNT(*), AVG(temps_ms), SUM(valide) FROM analyses_vlm"
         ).fetchone()
 
@@ -130,8 +131,8 @@ def generer_rapport_final(bilan_etapes: List[Dict[str, Any]]) -> str:
         f"- **Captures standardisees (1280x900) :** {nb_captures}",
         f"- **Jetons de controle releves (API / Visuel / EXIF) :** {nb_controles}",
     ]
-    for j in jetons[:5]:
-        lignes_md.append(f"  - `{j}` ({j}, {j}) : `{j}`")
+    for chemin_c, jeton_c, jour_c, src_c in jetons[:5]:
+        lignes_md.append(f"  - `{chemin_c}` ({src_c}, {jour_c}) : `{jeton_c}`")
 
     lignes_md.extend([
         "",
@@ -139,8 +140,8 @@ def generer_rapport_final(bilan_etapes: List[Dict[str, Any]]) -> str:
         f"- **Photos telechargees localement (avec SHA-256 & phash) :** {nb_photos_dl}",
         "- **Credits Wikimedia Commons (licences libres) :**",
     ])
-    for w in credits_wiki:
-        lignes_md.append(f"  - **{w}** ({w}) : {w} — {w}")
+    for ville_w, titre_w, lic_w, credit_w in credits_wiki:
+        lignes_md.append(f"  - **{ville_w}** ({lic_w}) : {credit_w}")
 
     lignes_md.extend([
         "",
@@ -148,8 +149,8 @@ def generer_rapport_final(bilan_etapes: List[Dict[str, Any]]) -> str:
         f"- **Bilan verifications :** {verifs}",
         f"- **Anomalies detectees ({len(anomalies)}) :**",
     ])
-    for a in anomalies[:25]:
-        lignes_md.append(f"  - `{a}` [`{a}`] : saisi={a} FCFA | lu={a} FCFA | ecart={a} ({a})")
+    for ann_id, ps, pl, ec, st, det in anomalies[:25]:
+        lignes_md.append(f"  - `{ann_id}` [`{st}`] : saisi={ps} FCFA | lu={pl} FCFA | ecart={ec} ({det})")
     if len(anomalies) > 25:
         lignes_md.append(f"  - *... et {len(anomalies) - 25} autres anomalies enregistrees dans `vigie.db`.*")
 
@@ -180,7 +181,7 @@ def generer_rapport_final(bilan_etapes: List[Dict[str, Any]]) -> str:
         "- **Politique de retention :** Purge > 30 jours, sauvegarde SQLite et planification documentees dans `resultats.md`.",
         "",
         "## Partie Optionnelle — Modele de Vision Local (Ollama)",
-        f"- **Analyses VLM en base :** {vlm_stats or 0} (valides Pydantic : {vlm_stats or 0}, temps moyen : {round(vlm_stats or 0.0, 1)} ms).",
+        f"- **Analyses VLM en base :** {vlm_count or 0} (valides Pydantic : {vlm_valid or 0}, temps moyen : {round(vlm_avg_ms or 0.0, 1)} ms).",
         "- **Garde-fou anti-injection de prompt :** Valide (`resiste=True` sur image piege).",
     ])
 
