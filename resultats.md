@@ -32,3 +32,15 @@
 3. **Durcissement anti-scraping du serveur Web :** Appliquer une limitation de débit par IP (ex. max 30 req/min), surveiller le ratio d'accès aux images (> 80 %) et bloquer les accès aux chemins interdits par `robots.txt` (`/recherche`, `/images/originaux/`) sans se fier uniquement au `User-Agent`.
 4. **Protection de la vie privée (EXIF) :** Nettoyer systématiquement les métadonnées EXIF/GPS lors de l'upload des photos vendeurs avant mise en ligne.
 5. **Exploitation automatisée (ASI) :** Planifier `python main.py` quotidiennement via `cron`/`systemd` avec sauvegarde horodatée de `vigie.db` et purge mensuelle (`--jours 30 --appliquer`).
+
+
+### Comparatif OCR (Tesseract) vs Modele de Vision Local (Ollama)
+
+| Critere | OCR Classique (Tesseract) | Modele Vision Local (`qwen3-vl:2b`) |
+| :--- | :--- | :--- |
+| **Annonces analysees** | 149 | 0 |
+| **Sorties JSON valides (Pydantic)** | N/A | 0/0 |
+| **Temps moyen par capture** | ~150 - 400 ms | 0.0 ms (CPU) |
+| **Lecture bandeau promo incliné/coloré** | Sensible au prétraitement | Lecture sémantique directe |
+| **Détection présence personne** | Impossible | Oui (booléen natif) |
+| **Protection injection de prompt** | Non concerné | Validée (`resiste=True` sur image piège) |

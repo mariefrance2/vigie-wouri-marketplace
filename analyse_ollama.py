@@ -71,7 +71,7 @@ class AnalyseurVisionOllama:
                         "images": [img_bytes],
                     },
                 ],
-                format="json", options={"temperature": 0.0, "num_ctx": 4096},
+                format="json", think=False, options={"temperature": 0.0, "num_ctx": 4096, "num_predict": 512},
             )
             msg = rep.get("message", {})
             reponse_brute = (msg.get("content") or msg.get("thinking") or "").strip()
@@ -213,6 +213,7 @@ if __name__ == "__main__":
     total = analyseur.analyser_captures_en_base(limite=limite_arg)
     print(f"Analyses valides : {total}")
     print(analyseur.generer_comparatif_markdown())
+
 
 
 
