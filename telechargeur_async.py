@@ -179,7 +179,7 @@ class TelechargeurMediaAsync:
                 params = {"action": "query", "generator": "search", "gsrsearch": f"filetype:bitmap {ville} Cameroon", "gsrnamespace": 6, "gsrlimit": 5, "prop": "imageinfo", "iiprop": "url|size|sha1|extmetadata", "iiurlwidth": 800, "format": "json", "formatversion": "2"}
                 debut = time.perf_counter()
                 try:
-                    rep = await client.get(api_url, params=params, timeout=15.0)
+                    rep = await client.get(api_url, params=params, timeout=30.0)
                 except Exception as exc:
                     print(f"[WARN] Reseau indisponible pour Wikimedia ({ville}) : {exc}")
                     continue
@@ -204,7 +204,11 @@ class TelechargeurMediaAsync:
                     titre_fichier = page_data.get("title", f"File:{ville}.jpg")
                     url_thumb = ii.get("thumburl") or ii.get("url")
                     d_img = time.perf_counter()
-                    rep_img = await client.get(url_thumb, timeout=20.0)
+                    try:
+                        rep_img = await client.get(url_thumb, timeout=45.0)
+                    except Exception as exc_img:
+                        print(f"[WARN] Timeout miniature {ville}, essai suivant : {exc_img}")
+                        continue
                     self.collecteur.enregistrer_requete("wikimedia", url_thumb, rep_img.status_code, len(rep_img.content), (time.perf_counter() - d_img) * 1000)
                     if rep_img.status_code != 200:
                         continue
@@ -233,6 +237,8 @@ if __name__ == "__main__":
     import sys
     lim = int(sys.argv[1]) if len(sys.argv) > 1 else None
     print(executer_tout(limite_photos=lim))
+
+
 
 
 

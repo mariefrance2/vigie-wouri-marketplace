@@ -4,3 +4,4 @@
 2026-11-30 - Junior Iboum (Membre 4) : reference.csv, 40 annonces relevées à la main (5 écarts de prix) + scripts d'aide preparer_reference.py et saisir_reference.py
 -**2026-11-30 - Membre 2 - Mission 2 : projet Scrapy : **
 (spider, validation Pydantic, pipelines SQLite, tests hors-ligne), 149 annonces collectées.
+- **30/11/2026 - Cheffe de groupe :** Finalisation et validation Mission 4 (telechargeur_async.py : telechargement async avec cache 304, hash/EXIF et 3 images libres Wikimedia Commons).
