@@ -59,7 +59,7 @@ def lancer_mission4_async_cyber(mode_rapide: bool = False) -> str:
     limite = 5 if mode_rapide else None
     bilan_media = telechargeur_async.executer_tout(limite_photos=limite)
     if Path("cyber_exif_logs.py").exists():
-        import cyber_exif_logs
+        import importlib; cyber_exif_logs = importlib.import_module("cyber_exif_logs")
         if hasattr(cyber_exif_logs, "executer_tout"):
             bilan_cyber = cyber_exif_logs.executer_tout()
             return f"{bilan_media} | Cyber: {bilan_cyber}"
@@ -80,6 +80,16 @@ def lancer_mission5_ocr_asi() -> str:
 
 
 
+
+
+def lancer_optionnel_ollama(activer_ollama: bool = False) -> str:
+    if not activer_ollama:
+        return "Ignore par defaut (lancer avec --ollama pour executer le VLM local)"
+    from analyse_ollama import AnalyseurVisionOllama
+    analyseur = AnalyseurVisionOllama()
+    nb_ok = analyseur.analyser_captures_en_base(limite=5)
+    analyseur.generer_comparatif_markdown("resultats.md")
+    return f"{nb_ok} captures analysees par Ollama ({analyseur.modele})"
 
 def generer_rapport_final(bilan_etapes: List[Dict[str, Any]]) -> str:
     """Genere un rapport HTML et Markdown structure par Mission (1..6) et par Specialite (IABD, Cyber, ASI, Ollama)."""
@@ -220,3 +230,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
