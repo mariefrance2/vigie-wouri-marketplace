@@ -182,7 +182,12 @@ class TelechargeurMediaAsync:
                 self.collecteur.enregistrer_requete("wikimedia", str(rep.url), rep.status_code, len(rep.content), (time.perf_counter() - debut) * 1000)
                 if rep.status_code != 200:
                     continue
-                for page_data in rep.json().get("query", {}).get("pages", {}).values():
+                try:
+                    data_json = rep.json()
+                except Exception as exc:
+                    print(f"[WARN] Reponse Wikimedia non JSON pour {ville} (status={rep.status_code}) : {exc}")
+                    continue
+                for page_data in data_json.get("query", {}).get("pages", {}).values():
                     ii_list = page_data.get("imageinfo", [])
                     if not ii_list:
                         continue
@@ -224,3 +229,4 @@ if __name__ == "__main__":
     import sys
     lim = int(sys.argv[1]) if len(sys.argv) > 1 else None
     print(executer_tout(limite_photos=lim))
+
