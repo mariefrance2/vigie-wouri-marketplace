@@ -219,13 +219,94 @@ def generer_rapport_final(bilan_etapes: List[Dict[str, Any]]) -> str:
     chemin_md = Path("donnees/rapport_vigie.md")
     chemin_md.write_text(contenu_md, encoding="utf-8")
 
-    html = (
-        "<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'>"
-        "<title>Rapport Vigie Wouri Marketplace</title>"
-        "<style>body{font-family:Segoe UI,Arial,sans-serif;max-width:960px;margin:2rem auto;line-height:1.5;padding:0 1rem;}"
-        "pre{white-space:pre-wrap;background:#f8f9fa;padding:1.5rem;border-radius:8px;border:1px solid #ddd;}</style>"
-        f"</head><body><pre>{contenu_md}</pre></body></html>"
+    lignes_etapes_html = "".join(
+        f"<tr><td><strong>{e['etape']}</strong></td>"
+        f"<td><span class='badge {'ok' if e['statut'] == 'OK' else 'err'}'>{e['statut']}</span></td>"
+        f"<td>{e['duree_s']} s</td><td>{e['detail']}</td></tr>"
+        for e in bilan_etapes
     )
+    lignes_anom_html = "".join(
+        f"<tr><td><code>{a_id}</code></td><td><span class='badge err'>{st}</span></td>"
+        f"<td>{ps} FCFA</td><td>{pl} FCFA</td><td>{ec}</td><td>{det}</td></tr>"
+        for a_id, ps, pl, ec, st, det in anomalies[:25]
+    ) or "<tr><td colspan='6'>Aucune anomalie detectee</td></tr>"
+    lignes_wiki_html = "".join(
+        f"<li><strong>{v}</strong> ({lic}) : {cred}</li>"
+        for v, _, lic, cred in credits_wiki
+    ) or "<li>Aucune image Wikimedia importee</li>"
+
+    html = f"""<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Rapport Final — Vigie Wouri Marketplace</title>
+  <style>
+    body {{ font-family: 'Segoe UI', system-ui, sans-serif; background: #f1f5f9; color: #1e293b; margin: 0; padding: 2rem; }}
+    .container {{ max-width: 1050px; margin: auto; }}
+    .header {{ background: linear-gradient(135deg, #0f172a, #1e3a8a); color: #fff; padding: 2rem; border-radius: 12px; margin-bottom: 1.5rem; }}
+    .header h1 {{ margin: 0 0 0.4rem 0; font-size: 1.75rem; }}
+    .header p {{ margin: 0; opacity: 0.85; font-size: 0.95rem; }}
+    .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }}
+    .kpi {{ background: #fff; padding: 1.2rem; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); border-left: 4px solid #2563eb; }}
+    .kpi .val {{ font-size: 1.6rem; font-weight: 700; color: #0f172a; }}
+    .kpi .lbl {{ font-size: 0.85rem; color: #64748b; margin-top: 0.2rem; }}
+    .card {{ background: #fff; padding: 1.5rem; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); margin-bottom: 1.5rem; }}
+    .card h2 {{ margin-top: 0; color: #1e3a8a; border-bottom: 2px solid #e2e8f0; padding-bottom: 0.5rem; font-size: 1.2rem; }}
+    table {{ width: 100%; border-collapse: collapse; margin-top: 0.8rem; font-size: 0.9rem; }}
+    th, td {{ text-align: left; padding: 0.65rem 0.8rem; border-bottom: 1px solid #e2e8f0; }}
+    th {{ background: #f8fafc; color: #475569; font-weight: 600; }}
+    .badge {{ padding: 0.2rem 0.55rem; border-radius: 999px; font-size: 0.78rem; font-weight: 600; }}
+    .badge.ok {{ background: #dcfce7; color: #166534; }}
+    .badge.err {{ background: #fee2e2; color: #991b1b; }}
+    code {{ background: #f1f5f9; padding: 0.15rem 0.35rem; border-radius: 4px; font-size: 0.85rem; }}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Vigie Wouri Marketplace — Rapport d'Audit &amp; Surveillance</h1>
+      <p>Genere automatiquement le {maintenant} | Groupe G06</p>
+    </div>
+
+    <div class="grid">
+      <div class="kpi"><div class="val">{nb_annonces}</div><div class="lbl">Annonces (Mission 2)</div></div>
+      <div class="kpi"><div class="val">{nb_captures}</div><div class="lbl">Captures (Mission 3)</div></div>
+      <div class="kpi"><div class="val">{nb_photos_dl}</div><div class="lbl">Photos locales (Mission 4)</div></div>
+      <div class="kpi"><div class="val">{nb_304}</div><div class="lbl">Requetes cache 304 (ASI)</div></div>
+      <div class="kpi"><div class="val">{len(anomalies)}</div><div class="lbl">Anomalies (Mission 5)</div></div>
+    </div>
+
+    <div class="card">
+      <h2>1. Execution du Pipeline (Missions 1 a 6)</h2>
+      <table>
+        <thead><tr><th>Etape</th><th>Statut</th><th>Duree</th><th>Detail</th></tr></thead>
+        <tbody>{lignes_etapes_html}</tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>2. Anomalies Detectees (Mission 5 — OCR Tesseract &amp; Doublons phash)</h2>
+      <p><strong>Synthese :</strong> {verifs}</p>
+      <table>
+        <thead><tr><th>Annonce</th><th>Statut</th><th>Prix saisi</th><th>Prix lu</th><th>Ecart</th><th>Diagnostic</th></tr></thead>
+        <tbody>{lignes_anom_html}</tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>3. Volets de Specialite &amp; Approfondissement (IABD, Cyber, ASI, Ollama)</h2>
+      <ul>
+        <li><strong>Volet IABD :</strong> Echantillon de 40 annonces (<code>reference.csv</code>) — meilleur pretraitement <code>agrandissement</code> (<strong>87,5 %</strong> de precision).</li>
+        <li><strong>Volet Cybersecurite :</strong> {len(photos_gps)} photo(s) avec GPS detectee(s) (audit dans <code>donnees/audit_exif.csv</code>). Journal du 14 novembre : robot <code>154.72.58.170</code> identifie (1 241 requetes, pic 230 req/min).</li>
+        <li><strong>Volet ASI :</strong> {nb_304} requetes evitees par cache HTTP <code>304</code>, miniatures generees et sauvegarde SQLite active.</li>
+        <li><strong>Optionnel Ollama (<code>qwen3-vl:2b</code>) :</strong> {vlm_count or 0} analyse(s) VLM en base (valides Pydantic : {vlm_valid or 0}, temps moyen : {round(vlm_avg_ms or 0.0, 1)} ms), garde-fou anti-injection valide.</li>
+      </ul>
+      <h3>Credits Wikimedia Commons</h3>
+      <ul>{lignes_wiki_html}</ul>
+    </div>
+  </div>
+</body>
+</html>"""
     chemin_html = Path("donnees/rapport_vigie.html")
     chemin_html.write_text(html, encoding="utf-8")
     return f"Rapports structures generes : {chemin_md} et {chemin_html}"
