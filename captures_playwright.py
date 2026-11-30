@@ -62,7 +62,7 @@ class GestionnairePlaywright:
             lignes = conn.execute(
                 "SELECT id, url FROM annonces WHERE active = 1 ORDER BY id"
             ).fetchall()
-        if lignes:
+        if len(lignes) >= 100:
             return [(row[0], row[1]) for row in lignes]
 
         decouvertes: List[Tuple[str, str]] = []
