@@ -1,6 +1,17 @@
 import pytest
+from PIL import Image, PngImagePlugin
 
-from exif_outils import convertir_gps, decoder_valeur, extraire_exif
+from exif_outils import (
+    auditer_dossier,
+    contient_metadonnees,
+    convertir_gps,
+    decoder_valeur,
+    ecrire_csv,
+    extraire_exif,
+    resumer_audit,
+    supprimer_exif,
+    variante_du_fichier,
+)
 
 
 # -----------------------------------------------------
@@ -93,3 +104,150 @@ def test_fichier_qui_nest_pas_une_image(tmp_path):
 
     with pytest.raises(OSError):
         extraire_exif(faux)
+
+
+# -----------------------------------------------------
+# Suppression des métadonnées
+# -----------------------------------------------------
+
+def test_supprimer_exif_retire_toutes_les_metadonnees(fabrique_image_exif, tmp_path):
+    entree = fabrique_image_exif(jeton="JETON-SECRET-0001")
+    sortie = tmp_path / "propre.jpg"
+
+    # Préconditions : sans elles, le test passerait même si le script ne faisait rien.
+    avant = extraire_exif(entree)
+    assert avant["gps_present"] is True
+    assert avant["appareil"] == "TECNO CL8"
+    assert avant["jeton"] == "JETON-SECRET-0001"
+    assert b"JETON-SECRET-0001" in entree.read_bytes()
+    assert contient_metadonnees(entree) is True
+
+    supprimer_exif(entree, sortie)
+
+    apres = extraire_exif(sortie)
+    assert apres["gps_present"] is False
+    assert apres["latitude"] is None
+    assert apres["appareil"] == ""
+    assert apres["date"] == ""
+    assert apres["jeton"] == ""
+    assert contient_metadonnees(sortie) is False
+    # Le jeton n'apparaît nulle part dans les octets du fichier.
+    assert b"JETON-SECRET-0001" not in sortie.read_bytes()
+
+
+def test_supprimer_exif_image_toujours_lisible_et_meme_taille(fabrique_image_exif, tmp_path):
+    entree = fabrique_image_exif(taille=(40, 20))
+    sortie = tmp_path / "propre.jpg"
+
+    supprimer_exif(entree, sortie)
+
+    with Image.open(sortie) as image:
+        image.load()
+        assert image.size == (40, 20)
+        assert image.format == "JPEG"
+
+
+def test_supprimer_exif_applique_l_orientation(fabrique_image_exif, tmp_path):
+    # Orientation 6 : l'image doit s'afficher tournée, donc largeur et hauteur échangées.
+    entree = fabrique_image_exif(taille=(40, 20), orientation=6)
+    sortie = tmp_path / "propre.jpg"
+
+    supprimer_exif(entree, sortie)
+
+    with Image.open(sortie) as image:
+        assert image.size == (20, 40)
+
+
+def test_supprimer_exif_meme_chemin_en_entree_et_en_sortie(fabrique_image_exif):
+    chemin = fabrique_image_exif(jeton="JETON-SECRET-0002")
+
+    supprimer_exif(chemin, chemin)
+
+    assert extraire_exif(chemin)["gps_present"] is False
+    assert b"JETON-SECRET-0002" not in chemin.read_bytes()
+    assert not chemin.with_name(chemin.name + ".tmp").exists()
+
+
+def test_supprimer_exif_png_texte(tmp_path):
+    entree = tmp_path / "texte.png"
+    infos = PngImagePlugin.PngInfo()
+    infos.add_text("Comment", "JETON-PNG-SECRET")
+    Image.new("RGB", (16, 16), "white").save(entree, pnginfo=infos)
+    assert b"JETON-PNG-SECRET" in entree.read_bytes()
+
+    sortie = tmp_path / "propre.png"
+    supprimer_exif(entree, sortie)
+
+    assert b"JETON-PNG-SECRET" not in sortie.read_bytes()
+    assert contient_metadonnees(sortie) is False
+
+
+def test_supprimer_exif_refuse_une_image_animee(tmp_path):
+    animee = tmp_path / "anim.gif"
+    # Deux images de couleurs différentes (deux images identiques seraient fusionnées).
+    premiere = Image.new("RGB", (8, 8), "red")
+    seconde = Image.new("RGB", (8, 8), "blue")
+    premiere.save(animee, save_all=True, append_images=[seconde])
+    with Image.open(animee) as verification:
+        assert verification.n_frames == 2
+
+    with pytest.raises(ValueError):
+        supprimer_exif(animee, tmp_path / "sortie.gif")
+
+
+def test_supprimer_exif_fichier_qui_nest_pas_une_image(tmp_path):
+    faux = tmp_path / "faux.jpg"
+    faux.write_text("ceci n'est pas une image")
+
+    with pytest.raises(OSError):
+        supprimer_exif(faux, tmp_path / "sortie.jpg")
+
+
+# -----------------------------------------------------
+# Audit d'un dossier
+# -----------------------------------------------------
+
+@pytest.mark.parametrize(
+    ("nom", "attendu"),
+    [
+        ("p123-400.jpg", "400"),
+        ("a0031_1200.jpeg", "1200"),
+        ("original.jpg", "inconnue"),
+    ],
+)
+def test_variante_du_fichier(nom, attendu):
+    assert variante_du_fichier(nom) == attendu
+
+
+def test_audit_dossier(fabrique_image_exif, tmp_path):
+    # Trois images dans tmp_path : deux avec GPS (400 et 1200), une sans (800).
+    fabrique_image_exif(nom="a_400.jpg", jeton="J1")
+    fabrique_image_exif(nom="a_800.jpg", gps=None, jeton="J2")
+    fabrique_image_exif(nom="a_1200.jpg", jeton="J3")
+    (tmp_path / "faux_400.jpg").write_text("pas une image")
+    (tmp_path / "notes.txt").write_text("ignoré")
+
+    lignes = auditer_dossier(tmp_path)
+
+    assert [ligne["fichier"] for ligne in lignes] == [
+        "a_1200.jpg", "a_400.jpg", "a_800.jpg", "faux_400.jpg",
+    ]
+
+    resume = resumer_audit(lignes)
+    assert resume["400"]["fichiers"] == 2
+    assert resume["400"]["gps"] == 1
+    assert resume["400"]["illisibles"] == 1
+    assert resume["800"]["gps"] == 0
+    assert resume["800"]["jeton"] == 1
+    assert resume["1200"]["gps"] == 1
+
+
+def test_audit_ecrit_un_csv(fabrique_image_exif, tmp_path):
+    fabrique_image_exif(nom="a_400.jpg")
+    sortie = tmp_path / "audit.csv"
+
+    ecrire_csv(auditer_dossier(tmp_path), sortie)
+
+    contenu = sortie.read_text(encoding="utf-8")
+    assert contenu.startswith("fichier;variante;gps_present")
+    assert "a_400.jpg" in contenu

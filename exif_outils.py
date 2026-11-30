@@ -4,15 +4,21 @@ Module partagé par cyber_exif_logs.py (audit des photos à risque) et par
 telechargeur_async.py (enregistrement des métadonnées en base).
 """
 
+import argparse
+import csv
 import logging
-import sys
+import os
+import re
+from collections import defaultdict
+from pathlib import Path
 
-from PIL import ExifTags, Image
+from PIL import ExifTags, Image, ImageOps
 
 logger = logging.getLogger(__name__)
 
 # Balises dans lesquelles le jeton EXIF peut se trouver.
-# le jeton est dans ImageDescription, au format controle=<16 caractères hexadécimaux> (vérifié sur 3 images).
+# Constaté sur 3 vraies images : il est dans ImageDescription, au format
+# "controle=<16 caractères hexadécimaux>" (différent pour chaque image).
 BALISES_JETON = (
     "ImageDescription",
     "UserComment",
@@ -20,6 +26,12 @@ BALISES_JETON = (
     "Copyright",
     "XPComment",
 )
+
+
+EXTENSIONS_IMAGES = (".jpg", ".jpeg", ".png", ".webp")
+
+# Largeur de variante dans un nom de fichier : p123-400.jpg ou a0031_400.jpg
+MOTIF_VARIANTE = re.compile(r"[-_](\d{3,4})\.[A-Za-z]+$")
 
 
 # =====================================================
@@ -154,7 +166,208 @@ def extraire_exif(chemin):
 
 
 # =====================================================
-# 4. OUTIL D'EXPLORATION
+# 4. SUPPRESSION DES MÉTADONNÉES
+# =====================================================
+
+def contient_metadonnees(chemin):
+    """Indique si une image contient encore des métadonnées (EXIF, XMP,
+    commentaire JPEG, texte PNG)."""
+    with Image.open(chemin) as image:
+        if len(image.getexif()) > 0:
+            return True
+        if any(cle in image.info for cle in ("exif", "xmp", "comment")):
+            return True
+        if getattr(image, "text", None):  # blocs texte des PNG
+            return True
+    return False
+
+
+def supprimer_exif(chemin_entree, chemin_sortie, qualite_jpeg=95):
+    """Reconstruit une image à partir de ses seuls pixels.
+
+    Aucune métadonnée (EXIF, GPS, XMP, commentaires, blocs texte) n'est
+    recopiée. L'orientation EXIF est appliquée aux pixels avant la
+    suppression, pour que la photo ne s'affiche pas de travers.
+
+    - Les images animées sont refusées (ValueError) plutôt que réduites
+      silencieusement à leur première image.
+    - Le fichier est écrit sous un nom temporaire puis renommé : une erreur
+      ne laisse pas de fichier à moitié écrit, et l'entrée et la sortie
+      peuvent être le même chemin.
+    - Après écriture, le fichier est relu pour vérifier qu'il ne contient
+      plus de métadonnées.
+
+    Retourne le chemin du fichier nettoyé.
+    """
+    chemin_sortie = Path(chemin_sortie)
+
+    with Image.open(chemin_entree) as source:
+        format_image = source.format  # à lire AVANT toute transformation
+        if format_image is None:
+            raise ValueError("Format d'image non reconnu.")
+
+        if getattr(source, "n_frames", 1) > 1:
+            raise ValueError("Image animée non prise en charge.")
+
+        # Applique la rotation demandée par la balise Orientation.
+        image = ImageOps.exif_transpose(source)
+
+        # Les images indexées sont converties pour conserver leur
+        # apparence sans recopier leur palette.
+        if image.mode == "P":
+            mode = "RGBA" if "transparency" in image.info else "RGB"
+            image = image.convert(mode)
+
+        # JPEG ne prend pas en charge tous les modes de Pillow.
+        if format_image == "JPEG" and image.mode not in ("RGB", "L", "CMYK"):
+            image = image.convert("RGB")
+
+        taille = image.size
+        mode = image.mode
+        pixels = image.tobytes()
+
+    image_propre = Image.frombytes(mode, taille, pixels)
+
+    options = {"format": format_image}
+    if format_image == "JPEG":
+        options["quality"] = qualite_jpeg
+
+    temporaire = chemin_sortie.with_name(chemin_sortie.name + ".tmp")
+    try:
+        image_propre.save(temporaire, **options)
+        image_propre.close()
+
+        if contient_metadonnees(temporaire):
+            raise RuntimeError(
+                f"Des métadonnées subsistent dans {chemin_sortie}"
+            )
+
+        os.replace(temporaire, chemin_sortie)
+    finally:
+        if temporaire.exists():
+            temporaire.unlink()
+
+    logger.info("Image nettoyée : %s", chemin_sortie)
+    return chemin_sortie
+
+
+# =====================================================
+# 5. AUDIT D'UN DOSSIER D'IMAGES
+# =====================================================
+
+def variante_du_fichier(nom):
+    """Largeur de la variante lue dans le nom du fichier, ou 'inconnue'."""
+    correspondance = MOTIF_VARIANTE.search(nom)
+    return correspondance.group(1) if correspondance else "inconnue"
+
+
+def auditer_dossier(dossier):
+    """Extrait l'EXIF de toutes les images d'un dossier.
+
+    Retourne une liste de dictionnaires (une ligne par fichier). Une image
+    illisible n'arrête pas l'audit : sa ligne porte un champ 'erreur'.
+    """
+    lignes = []
+
+    for chemin in sorted(Path(dossier).iterdir()):
+        if chemin.suffix.lower() not in EXTENSIONS_IMAGES:
+            continue
+
+        ligne = {
+            "fichier": chemin.name,
+            "variante": variante_du_fichier(chemin.name),
+            "erreur": "",
+        }
+
+        try:
+            ligne.update(extraire_exif(chemin))
+        except OSError as erreur:  # image illisible ou fichier corrompu
+            ligne["erreur"] = str(erreur)
+
+        lignes.append(ligne)
+
+    return lignes
+
+
+def resumer_audit(lignes):
+    """Compte, par variante, les fichiers avec GPS, GPS illisible, jeton."""
+    resume = defaultdict(lambda: {
+        "fichiers": 0,
+        "gps": 0,
+        "gps_illisible": 0,
+        "jeton": 0,
+        "illisibles": 0,
+    })
+
+    for ligne in lignes:
+        ligne_resume = resume[ligne["variante"]]
+        ligne_resume["fichiers"] += 1
+
+        if ligne["erreur"]:
+            ligne_resume["illisibles"] += 1
+            continue
+
+        if ligne["gps_present"]:
+            ligne_resume["gps"] += 1
+            if not ligne["gps_lisible"]:
+                ligne_resume["gps_illisible"] += 1
+        if ligne["jeton"]:
+            ligne_resume["jeton"] += 1
+
+    return dict(resume)
+
+
+def afficher_audit(lignes):
+    print(
+        f"{'Fichier':<28}{'Var.':<9}{'GPS':<6}{'Latitude':<11}"
+        f"{'Longitude':<11}{'Appareil':<20}{'Jeton':<8}"
+    )
+    print("-" * 93)
+
+    for ligne in lignes:
+        if ligne["erreur"]:
+            print(f"{ligne['fichier']:<28}{ligne['variante']:<9}"
+                  f"ILLISIBLE : {ligne['erreur']}")
+            continue
+
+        gps = "oui" if ligne["gps_present"] else "non"
+        if ligne["gps_present"] and not ligne["gps_lisible"]:
+            gps = "?"
+        latitude = "" if ligne["latitude"] is None else f"{ligne['latitude']:.5f}"
+        longitude = "" if ligne["longitude"] is None else f"{ligne['longitude']:.5f}"
+        jeton = "oui" if ligne["jeton"] else "non"
+
+        print(
+            f"{ligne['fichier']:<28}{ligne['variante']:<9}{gps:<6}"
+            f"{latitude:<11}{longitude:<11}{ligne['appareil']:<20}{jeton:<8}"
+        )
+
+    print("\n===== RÉSUMÉ PAR VARIANTE =====")
+    print(f"{'Variante':<10}{'Fichiers':<10}{'Avec GPS':<10}"
+          f"{'GPS illisible':<15}{'Avec jeton':<12}{'Illisibles':<10}")
+    for variante, r in sorted(resumer_audit(lignes).items()):
+        print(
+            f"{variante:<10}{r['fichiers']:<10}{r['gps']:<10}"
+            f"{r['gps_illisible']:<15}{r['jeton']:<12}{r['illisibles']:<10}"
+        )
+
+
+def ecrire_csv(lignes, chemin_csv):
+    """Enregistre le tableau d'audit dans un fichier CSV (hors dépôt)."""
+    colonnes = [
+        "fichier", "variante", "gps_present", "gps_lisible", "latitude",
+        "longitude", "appareil", "date", "jeton", "erreur",
+    ]
+    with open(chemin_csv, "w", newline="", encoding="utf-8") as fichier:
+        ecrivain = csv.DictWriter(
+            fichier, fieldnames=colonnes, extrasaction="ignore", delimiter=";"
+        )
+        ecrivain.writeheader()
+        ecrivain.writerows(lignes)
+
+
+# =====================================================
+# 6. OUTIL D'EXPLORATION ET LIGNE DE COMMANDE
 # =====================================================
 
 def afficher_exif(chemin):
@@ -177,12 +390,28 @@ def afficher_exif(chemin):
             print(f"{nom} : {valeur!r}")
 
 
-if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        print("Usage : python exif_outils.py chemin_image.jpg")
-        sys.exit(1)
+def main():
+    parseur = argparse.ArgumentParser(description="Outils EXIF")
+    parseur.add_argument("chemin", help="image, ou dossier avec --audit")
+    parseur.add_argument(
+        "--audit", action="store_true",
+        help="analyser toutes les images d'un dossier",
+    )
+    parseur.add_argument("--csv", help="enregistrer l'audit dans ce fichier CSV")
+    arguments = parseur.parse_args()
 
-    afficher_exif(sys.argv[1])
-    print("\n=== RÉSULTAT DE L'EXTRACTION ===")
-    for cle, valeur in extraire_exif(sys.argv[1]).items():
-        print(f"{cle} : {valeur!r}")
+    if arguments.audit:
+        lignes = auditer_dossier(arguments.chemin)
+        afficher_audit(lignes)
+        if arguments.csv:
+            ecrire_csv(lignes, arguments.csv)
+            print(f"\nTableau enregistré dans {arguments.csv}")
+    else:
+        afficher_exif(arguments.chemin)
+        print("\n=== RÉSULTAT DE L'EXTRACTION ===")
+        for cle, valeur in extraire_exif(arguments.chemin).items():
+            print(f"{cle} : {valeur!r}")
+
+
+if __name__ == "__main__":
+    main()

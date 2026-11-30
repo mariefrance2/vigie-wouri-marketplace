@@ -16,8 +16,13 @@ def fabrique_image_exif(tmp_path):
         date="2026:11:03 14:22:10",
         jeton=None,
         gps=((4, 3, 0), "N", (9, 42, 0), "E"),
+        taille=(32, 24),
+        orientation=None,
     ):
         exif = Image.Exif()
+
+        if orientation:
+            exif[0x0112] = orientation   # Orientation (6 = à tourner de 90°)
 
         if appareil:
             exif[0x010F] = appareil[0]   # Make
@@ -38,7 +43,7 @@ def fabrique_image_exif(tmp_path):
             ifd_gps[4] = tuple(float(v) for v in lon)
 
         chemin = tmp_path / nom
-        Image.new("RGB", (32, 24), "white").save(chemin, exif=exif)
+        Image.new("RGB", taille, "white").save(chemin, exif=exif)
         return chemin
 
     return fabriquer
