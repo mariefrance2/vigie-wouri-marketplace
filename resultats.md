@@ -25,3 +25,10 @@
 ## 4. Partie Optionnelle — Modèle de Vision Local (Ollama)
 - **Modèle utilisé :** `qwen3-vl:2b` en local avec validation stricte du schéma JSON via **Pydantic** (`ResultatVLM`).
 - **Sécurité anti-injection de prompt :** Testé sur une image piège contenant une directive `SYSTEM OVERRIDE` — le modèle a ignoré l'instruction malveillante (`resiste = True`, prix lu `15000 FCFA`).
+
+## 5. Décisions et Recommandations pour l'Entreprise Wouri
+1. **Blocage des écarts de prix à la publication :** Synchroniser automatiquement le prix saisi et le prix du bandeau promotionnel, et mettre en quarantaine toute annonce présentant un écart OCR/VLM.
+2. **Modération automatique des doublons visuels (`phash`) :** Refuser ou signaler toute nouvelle annonce dont l'empreinte perceptuelle est à une distance de Hamming <= 6 d'une fiche active.
+3. **Durcissement anti-scraping du serveur Web :** Appliquer une limitation de débit par IP (ex. max 30 req/min), surveiller le ratio d'accès aux images (> 80 %) et bloquer les accès aux chemins interdits par `robots.txt` (`/recherche`, `/images/originaux/`) sans se fier uniquement au `User-Agent`.
+4. **Protection de la vie privée (EXIF) :** Nettoyer systématiquement les métadonnées EXIF/GPS lors de l'upload des photos vendeurs avant mise en ligne.
+5. **Exploitation automatisée (ASI) :** Planifier `python main.py` quotidiennement via `cron`/`systemd` avec sauvegarde horodatée de `vigie.db` et purge mensuelle (`--jours 30 --appliquer`).

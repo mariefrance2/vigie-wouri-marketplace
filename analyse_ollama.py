@@ -71,7 +71,7 @@ class AnalyseurVisionOllama:
                         "images": [img_bytes],
                     },
                 ],
-                options={"temperature": 0.0, "num_ctx": 4096},
+                format="json", options={"temperature": 0.0, "num_ctx": 4096},
             )
             msg = rep.get("message", {})
             reponse_brute = (msg.get("content") or msg.get("thinking") or "").strip()
@@ -179,13 +179,13 @@ class AnalyseurVisionOllama:
 
     def generer_comparatif_markdown(self, chemin_resultats: str = "resultats.md") -> str:
         with sqlite3.connect(self.db_path) as conn:
-            stats_vlm = conn.execute(
+            nb_vlm, avg_ms, valides_vlm = conn.execute(
                 "SELECT COUNT(*), AVG(temps_ms), SUM(valide) FROM analyses_vlm WHERE valide = 1"
             ).fetchone()
-            nb_vlm = stats_vlm or 0
-            temps_moy_vlm = round(stats_vlm or 0.0, 1)
-            valides_vlm = stats_vlm or 0
-            nb_ocr = conn.execute("SELECT COUNT(*) FROM verifications").fetchone() or 0
+            nb_vlm = nb_vlm or 0
+            temps_moy_vlm = round(avg_ms or 0.0, 1)
+            valides_vlm = valides_vlm or 0
+            (nb_ocr,) = conn.execute("SELECT COUNT(*) FROM verifications").fetchone()
 
         tableau = (
             "\n### Comparatif OCR (Tesseract) vs Modele de Vision Local (Ollama)\n\n"
@@ -213,5 +213,6 @@ if __name__ == "__main__":
     total = analyseur.analyser_captures_en_base(limite=limite_arg)
     print(f"Analyses valides : {total}")
     print(analyseur.generer_comparatif_markdown())
+
 
 
