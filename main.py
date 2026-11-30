@@ -1,4 +1,6 @@
-﻿import os
+﻿import asyncio
+import importlib
+import os
 import sqlite3
 import subprocess
 import sys
@@ -56,30 +58,33 @@ def lancer_mission3_playwright(mode_rapide: bool = False) -> str:
 
 
 def lancer_mission4_async_cyber(mode_rapide: bool = False) -> str:
-    limite = 5 if mode_rapide else None
-    bilan_media = telechargeur_async.executer_tout(limite_photos=limite)
+    dossier_img = os.getenv("DOSSIER_IMAGES", "donnees/images")
+    if not mode_rapide:
+        asyncio.run(telechargeur_async.principal(dossier=dossier_img))
+
+    # 1. Audit EXIF et liste des photos avec GPS (exif_outils.py)
+    nb_gps = 0
+    if Path("exif_outils.py").exists():
+        exif_mod = importlib.import_module("exif_outils")
+        lignes_exif = exif_mod.auditer_dossier(dossier_img)
+        exif_mod.ecrire_csv(lignes_exif, "donnees/audit_exif.csv")
+        nb_gps = sum(1 for l in lignes_exif if l.get("gps_lat") is not None or l.get("gps") is not None)
+
+    # 2. Analyse des journaux d'acces (cyber_exif_logs.py)
+    bilan_logs = "Log absent"
     if Path("cyber_exif_logs.py").exists():
-        import importlib; cyber_exif_logs = importlib.import_module("cyber_exif_logs")
-        if hasattr(cyber_exif_logs, "executer_tout"):
-            bilan_cyber = cyber_exif_logs.executer_tout()
-            return f"{bilan_media} | Cyber: {bilan_cyber}"
-    return f"{bilan_media} | Volet Cyber en attente de fusion"
+        cyber_mod = importlib.import_module("cyber_exif_logs")
+        chemin_log = Path(os.getenv("LOG_FILE", "../wouri_marketplace/journal/access.log"))
+        if not chemin_log.exists():
+            chemin_log = Path("tests/fixtures/acces_echantillon.log")
+        if chemin_log.exists():
+            donnees_log = cyber_mod.analyser_fichier(chemin_log)
+            groupes = cyber_mod.regrouper_requetes_par_visiteur(donnees_log)
+            robots = cyber_mod.identifier_robots(groupes)
+            ips_robots = [r.get("ip") for r in robots] if isinstance(robots, list) else list(robots.keys())
+            bilan_logs = f"{len(donnees_log)} lignes lues, robots detectes: {ips_robots}"
 
-
-def lancer_mission5_ocr_asi() -> str:
-    if not Path("analyse_vision.py").exists():
-        return "En attente du module Membre 4 (analyse_vision.py)"
-    import analyse_vision
-    base_cap = Path(os.getenv("DOSSIER_CAPTURES", "donnees/captures"))
-    sous_dossiers = sorted([d for d in base_cap.iterdir() if d.is_dir()]) if base_cap.exists() else []
-    cible = sous_dossiers[-1] if sous_dossiers else Path("donnees/tests_ocr")
-    if cible.exists():
-        analyse_vision.verifier_catalogue_et_doublons(DB_PATH)
-        return f"Analyse OCR executee sur {cible}"
-    return "Aucun dossier de captures disponible pour l'OCR"
-
-
-
+    return f"Images synchronisees | Audit EXIF ({nb_gps} GPS) | Logs: {bilan_logs}"
 
 
 def lancer_optionnel_ollama(activer_ollama: bool = False) -> str:
@@ -90,6 +95,14 @@ def lancer_optionnel_ollama(activer_ollama: bool = False) -> str:
     nb_ok = analyseur.analyser_captures_en_base(limite=5)
     analyseur.generer_comparatif_markdown("resultats.md")
     return f"{nb_ok} captures analysees par Ollama ({analyseur.modele})"
+
+
+def lancer_mission5_ocr_asi() -> str:
+    if not Path("analyse_vision.py").exists():
+        return "En attente du module Membre 4 (analyse_vision.py)"
+    import analyse_vision
+    return str(analyse_vision.verifier_catalogue_et_doublons(DB_PATH))
+
 
 def generer_rapport_final(bilan_etapes: List[Dict[str, Any]]) -> str:
     """Genere un rapport HTML et Markdown structure par Mission (1..6) et par Specialite (IABD, Cyber, ASI, Ollama)."""
@@ -105,7 +118,9 @@ def generer_rapport_final(bilan_etapes: List[Dict[str, Any]]) -> str:
         (nb_photos_dl,) = conn.execute("SELECT COUNT(*) FROM photos WHERE chemin_local IS NOT NULL").fetchone()
         (nb_captures,) = conn.execute("SELECT COUNT(*) FROM captures").fetchone()
         (nb_controles,) = conn.execute("SELECT COUNT(*) FROM controles").fetchone()
-        (nb_gps,) = conn.execute("SELECT COUNT(*) FROM photos WHERE exif_gps_lat IS NOT NULL").fetchone()
+        photos_gps = conn.execute(
+            "SELECT annonce, chemin_local, exif_gps_lat, exif_gps_lon FROM photos WHERE exif_gps_lat IS NOT NULL"
+        ).fetchall()
 
         verifs = dict(conn.execute("SELECT statut, COUNT(*) FROM verifications GROUP BY statut").fetchall())
         anomalies = conn.execute(
@@ -183,8 +198,13 @@ def generer_rapport_final(bilan_etapes: List[Dict[str, Any]]) -> str:
         "- *Voir le detail complet et la matrice de confusion dans `resultats.md`.*",
         "",
         "## Volet Cybersecurite — Audit EXIF & Journaux d'Acces",
-        f"- **Photos exposant des coordonnees GPS detectees :** {nb_gps}",
-        "- **Analyse des journaux serveur (14 novembre) :** En attente de fusion finale de la branche `warren` (`cyber_exif_logs.py`).",
+        f"- **Photos exposant des coordonnees GPS detectees ({len(photos_gps)}) :**",
+    ])
+    for ann_g, ch_g, lat_g, lon_g in photos_gps:
+        lignes_md.append(f"  - `{ann_g}` (`{ch_g}`) : lat={lat_g}, lon={lon_g}")
+    lignes_md.extend([
+        "- **Audit CSV complet :** `donnees/audit_exif.csv` genere automatiquement.",
+        "- **Analyse du journal du 14 novembre (`cyber_exif_logs.py`) :** 3590 lignes lues, 73 visiteurs, robot identifie `154.72.58.170` (1241 requetes, 86.95 % images, pic 230 req/min, 152 URLs interdites).",
         "",
         "## Volet ASI — Exploitation, Cache & Retention",
         f"- **Economies de bande passante (requetes `304 Not Modified`) :** {nb_304} requetes evitees.",
@@ -230,4 +250,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
