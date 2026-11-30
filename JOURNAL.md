@@ -1,28 +1,12 @@
 ﻿# Journal de bord du groupe
 - **29/11/2026 - Cheffe de groupe :** Initialisation du depot Git, schema SQLite (init_db.py) et Mission 1 (collecteur_http.py).
-
-**29/11/2026 - Membre 3 WARREN:**
-installation de l'environnement, clonage du depor, creation de la 
-## 30/11/2026 — Membre 3 : téléchargement asynchrone et cybersécurité
-
-### Mission 4 — `telechargeur_async.py`
-- Téléchargement avec `asyncio` + `httpx2` : robots.txt, User-Agent, Crawl-delay partagé par source, requêtes simultanées limitées.
-- Reprise sur erreur : nouveaux essais pour les erreurs temporaires, respect de `Retry-After` sur 429/503, erreurs définitives journalisées sans bloquer les autres images.
-- `If-None-Match` / 304 pour les photos, contrôle du type MIME et de la taille, écriture par blocs, SHA-256 et hash perceptuel.
-- Wikimedia Commons : filtre strict des licences (domaine public, CC0, CC BY, CC BY-SA) et mention de crédit.
-- Correction : le Crawl-delay pouvait ne pas être respecté quand des réponses étaient lentes (attente déplacée après le sémaphore, test ajouté).
-
-### Cybersécurité
-- `exif_outils.py` : extraction appareil, date, GPS et jeton ; normalisation du jeton ; audit d'un dossier.
-- Suppression des métadonnées avant republication, orientation conservée, avec tests automatisés.
-- `cyber_exif_logs.py` : analyse du journal du 14 novembre et identification du robot, avec tests.
-  Résultat : un robot identifié (154.72.58.170, 1241 requêtes, pic à 230/min, 152 URLs interdites) ; un visiteur à 1 seul signe non signalé.
-
-### Vérifications
-- Tests au vert (dont 48 pour le téléchargeur).
-- Essai sur le site local (annonce A0001, 3 variantes) : second passage en 304, aucune erreur.
-- Essai réel sur Commons : 991 fichiers au bilan, 0 erreur, 2 réponses 429 reprises après 11 s.
-
-### Reste à faire
-- Télécharger toutes les photos du site et établir la liste des photos avec GPS.
-- Vérifier la largeur des miniatures Commons (800 px demandés, surtout 960 px reçus).
+- **30/11/2026 - Cheffe de groupe :** Finalisation Mission 3 (captures_playwright.py : 149 captures standardisees + extraction srcset + stats API partenaire) et debut Partie Optionnelle Ollama (analyse_ollama.py + test anti-injection).
+2026-11-30 - Junior Iboum (Membre 4) : reference.csv, 40 annonces relevées à la main (5 écarts de prix) + scripts d'aide preparer_reference.py et saisir_reference.py
+-**2026-11-30 - Membre 2 - Mission 2 : projet Scrapy : **
+(spider, validation Pydantic, pipelines SQLite, tests hors-ligne), 149 annonces collectées.
+- **30/11/2026 - Cheffe de groupe :** Finalisation et validation Mission 4 (telechargeur_async.py : telechargement async avec cache 304, hash/EXIF et 3 images libres Wikimedia Commons).
+- **30/11/2026 - Cheffe de groupe :** Finalisation et test de l'orchestrateur main.py (Mission 6 : enchainement complet resilient + generation rapport HTML/Markdown).
+- **30/11/2026 - Cheffe de groupe :** Finalisation Mission 5 (audit OCR complet sur 149 annonces + detection doublons phash + table verifications) et integration dans main.py.
+- **30/11/2026 - Cheffe de groupe :** Structuration du rapport final (rapport_vigie.md / .html) par Missions 1-6 et Specialites (IABD, Cyber, ASI, Ollama) + nettoyage base verifications.
+- **30/11/2026 - Cheffe de groupe :** Integration des modules Cybersécurité et Async du Membre 3 (cyber_exif_logs.py, exif_outils.py, telechargeur_async.py, 122 tests au vert) dans main.py et fusion dans main.
+- **30/11/2026 - Cheffe de groupe :** Finalisation globale du projet : matrice de confusion IABD, integration exploitation_asi.py, tests Mission 6 (124 tests au vert), documentation README.md et resultats.md.
